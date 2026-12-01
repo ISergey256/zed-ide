@@ -219,6 +219,16 @@ pub struct SettingsContent {
     /// Default: true
     pub auto_update: Option<bool>,
 
+    /// Base URL of a self-hosted update server, e.g. `http://192.168.10.101:8000`.
+    ///
+    /// When set, Zed checks `<url>/releases/<channel>/latest/asset` for new versions
+    /// instead of Zed's servers, and checks even in the `dev` channel.
+    /// Builds made with the `ZED_AUTO_UPDATE_URL` environment variable use it as
+    /// the default.
+    ///
+    /// Default: null
+    pub auto_update_url: Option<String>,
+
     /// This base keymap settings adjusts the default keybindings in Zed to be similar
     /// to other common code editors. By default, Zed uses its own keymap, which
     /// corresponds to the "Zed" setting.
@@ -407,7 +417,7 @@ fallible_options::flattened_deserialize!(SettingsContent {
     sections: { project, theme, extension, workspace, editor, remote },
     options: {
         call_hierarchy, command_palette, file_finder, git_panel, git_graph, tabs, tab_bar, tab_switcher, status_bar, preview_tabs, agent,
-        agent_servers, audio, auto_update, base_keymap, collaboration_panel, debugger, diagnostics,
+        agent_servers, audio, auto_update, auto_update_url, base_keymap, collaboration_panel, debugger, diagnostics,
         git,
         global_lsp_settings, image_viewer, markdown_preview, repl, helix_mode, hide_mouse,
         journal, log, line_indicator_format, language_models, copilot, outline_panel, project_panel,

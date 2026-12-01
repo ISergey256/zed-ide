@@ -259,6 +259,41 @@ impl Settings for AutoUpdateSetting {
     }
 }
 
+#[derive(Clone, Debug, RegisterSetting)]
+struct AutoUpdateUrlSetting(Option<String>);
+
+impl Settings for AutoUpdateUrlSetting {
+    fn from_settings(content: &settings::SettingsContent) -> Self {
+        let url = content
+            .auto_update_url
+            .as_deref()
+            .or(option_env!("ZED_AUTO_UPDATE_URL"))
+            .map(|url| url.trim().trim_end_matches('/'))
+            .filter(|url| !url.is_empty())
+            .map(str::to_string);
+        Self(url)
+    }
+}
+
+fn custom_release_asset_url(
+    base_url: &str,
+    release_channel: ReleaseChannel,
+    asset: &str,
+    os: &str,
+    arch: &str,
+) -> Result<http_client::Url> {
+    let mut url = http_client::Url::parse(&format!(
+        "{base_url}/releases/{}/latest/asset",
+        release_channel.dev_name()
+    ))
+    .with_context(|| format!("invalid auto_update_url {base_url:?}"))?;
+    url.query_pairs_mut()
+        .append_pair("asset", asset)
+        .append_pair("os", os)
+        .append_pair("arch", arch);
+    Ok(url)
+}
+
 #[derive(Default)]
 struct GlobalAutoUpdate(Option<Entity<AutoUpdater>>);
 
@@ -278,9 +313,12 @@ pub fn init(client: Arc<Client>, cx: &mut App) {
     let auto_updater = cx.new(|cx| {
         let updater = AutoUpdater::new(version, client, cx);
 
-        let poll_for_updates = ReleaseChannel::try_global(cx)
-            .map(|channel| channel.poll_for_updates())
-            .unwrap_or(false);
+        // A self-hosted update server is the only update source for local
+        // builds, so it enables polling even for the dev channel.
+        let poll_for_updates = AutoUpdateUrlSetting::get_global(cx).0.is_some()
+            || ReleaseChannel::try_global(cx)
+                .map(|channel| channel.poll_for_updates())
+                .unwrap_or(false);
 
         if option_env!("ZED_UPDATE_EXPLANATION").is_none()
             && env::var("ZED_UPDATE_EXPLANATION").is_err()
@@ -684,6 +722,30 @@ impl AutoUpdater {
         cx: &mut AsyncApp,
     ) -> Result<ReleaseAsset> {
         let client = this.read_with(cx, |this, _| this.client.clone());
+
+        // The self-hosted server only publishes the latest Zed build, so
+        // versioned requests (e.g. remote server binaries) still go to Zed's servers.
+        let custom_url = cx.update(|cx| AutoUpdateUrlSetting::get_global(cx).0.clone());
+        if let Some(base_url) = custom_url.filter(|_| version.is_none() && asset == "zed") {
+            let url = custom_release_asset_url(&base_url, release_channel, asset, os, arch)?;
+            let mut response = client
+                .http_client()
+                .get(url.as_str(), Default::default(), true)
+                .await?;
+            let mut body = Vec::new();
+            response.body_mut().read_to_end(&mut body).await?;
+            anyhow::ensure!(
+                response.status().is_success(),
+                "failed to fetch release from {url}: {}",
+                response.status()
+            );
+            return serde_json::from_slice(&body).with_context(|| {
+                format!(
+                    "error deserializing release from {url}: {:?}",
+                    String::from_utf8_lossy(&body)
+                )
+            });
+        }
 
         let (system_id, metrics_id, is_staff) = if client.telemetry().metrics_enabled() {
             (
@@ -1616,6 +1678,26 @@ mod tests {
 
         let downloaded_len = std::fs::metadata(&target_path).unwrap().len();
         assert_eq!(downloaded_len, content_length as u64);
+    }
+
+    #[test]
+    fn test_custom_release_asset_url() {
+        let url = custom_release_asset_url(
+            "http://192.168.10.101:8000",
+            ReleaseChannel::Dev,
+            "zed",
+            "windows",
+            "x86_64",
+        )
+        .expect("valid url");
+        assert_eq!(
+            url.as_str(),
+            "http://192.168.10.101:8000/releases/dev/latest/asset?asset=zed&os=windows&arch=x86_64"
+        );
+        assert!(
+            custom_release_asset_url("not a url", ReleaseChannel::Dev, "zed", "windows", "x86_64")
+                .is_err()
+        );
     }
 
     #[test]
