@@ -101,9 +101,35 @@ pub enum TitleBarVisibility {
     HideInFullScreen,
 }
 
+#[derive(
+    Copy,
+    Clone,
+    Debug,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    JsonSchema,
+    MergeFrom,
+    strum::VariantArray,
+    strum::VariantNames,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum TitleBarStyle {
+    /// Zed's title bar: project name, branch and a collapsible application menu.
+    Zed,
+    /// A single row like VS Code: the full menu bar, a search box in the center
+    /// and buttons that toggle the left, bottom and right panels.
+    VsCode,
+}
+
 #[with_fallible_options]
 #[derive(Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema, MergeFrom, Debug)]
 pub struct TitleBarSettingsContent {
+    /// The overall layout of the title bar.
+    ///
+    /// Default: zed
+    pub style: Option<TitleBarStyle>,
     /// When to show the title bar.
     ///
     /// Default: always

@@ -306,6 +306,7 @@ impl ApplicationMenu {
 
     pub fn all_menus_shown(&self, cx: &mut Context<Self>) -> bool {
         show_menus(cx)
+            || TitleBarSettings::get_global(cx).style == settings::TitleBarStyle::VsCode
             || self.entries.iter().any(|entry| entry.handle.is_deployed())
             || self.pending_menu_open.is_some()
             // In accessible mode, keep the full menu bar expanded so every menu
@@ -315,7 +316,11 @@ impl ApplicationMenu {
 }
 
 pub(crate) fn show_menus(cx: &mut App) -> bool {
-    TitleBarSettings::get_global(cx).show_menus
+    let settings = TitleBarSettings::get_global(cx);
+    // The VS Code style renders the menus inline in its single title bar row,
+    // so the separate menu row that `show_menus` adds would duplicate them.
+    settings.show_menus
+        && settings.style != settings::TitleBarStyle::VsCode
         && (cfg!(not(target_os = "macos")) || option_env!("ZED_USE_CROSS_PLATFORM_MENU").is_some())
 }
 

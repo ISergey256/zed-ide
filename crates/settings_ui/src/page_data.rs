@@ -4423,7 +4423,7 @@ fn window_and_layout_page() -> SettingsPage {
         ]
     }
 
-    fn title_bar_section() -> [SettingsPageItem; 13] {
+    fn title_bar_section() -> [SettingsPageItem; 14] {
         [
             SettingsPageItem::SectionHeader("Title Bar"),
             SettingsPageItem::SettingItem(SettingItem {
@@ -4611,6 +4611,20 @@ fn window_and_layout_page() -> SettingsPage {
                             .title_bar
                             .get_or_insert_default()
                             .show_user_picture = value;
+                    },
+                }),
+                metadata: None,
+                files: USER,
+            }),
+            SettingsPageItem::SettingItem(SettingItem {
+                title: "Title Bar Style",
+                description: "Use Zed's title bar or a VS Code-like single row with menus, a search box and panel buttons.",
+                field: Box::new(SettingField {
+                    organization_override: None,
+                    json_path: Some("title_bar.style"),
+                    pick: |settings_content| settings_content.title_bar.as_ref()?.style.as_ref(),
+                    write: |settings_content, value, _| {
+                        settings_content.title_bar.get_or_insert_default().style = value;
                     },
                 }),
                 metadata: None,

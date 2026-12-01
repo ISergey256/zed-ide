@@ -620,6 +620,11 @@
   "title_bar": {
     // When to show the title bar: "always" | "never" | "hide_in_full_screen".
     "show": "always",
+    // The layout of the title bar:
+    // "zed" - project name, branch and a collapsible application menu.
+    // "vs_code" - a single row with the full menu bar, a search box in the
+    //             center and buttons that toggle the left, bottom and right panels.
+    "style": "zed",
     // Whether to show git status indicators on the branch icon in the titlebar.
     "show_branch_status_icon": false,
     // Whether to show the branch name button in the titlebar.

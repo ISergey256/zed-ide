@@ -331,6 +331,10 @@ impl Render for TitleBar {
             }
         }
 
+        if title_bar_settings.style == settings::TitleBarStyle::VsCode {
+            return self.render_vs_code_title_bar(project_name, window, cx);
+        }
+
         children.push(
             h_flex()
                 .h_full()
@@ -384,55 +388,7 @@ impl Render for TitleBar {
             }
         }
 
-        let status = self.client.status();
-        let status = &*status.borrow();
-        let user = self.user_store.read(cx).current_user();
-        let is_signing_in = user.is_none()
-            && matches!(
-                status,
-                client::Status::Authenticating
-                    | client::Status::Authenticated
-                    | client::Status::Connecting
-            );
-        let is_signed_out_or_auth_error = user.is_none()
-            && matches!(
-                status,
-                client::Status::SignedOut | client::Status::AuthenticationError
-            );
-
-        children.push(
-            h_flex()
-                .pr_1()
-                .gap_1()
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(self.render_call_controls(window, cx))
-                .children(self.render_connection_status(status, cx))
-                .child(self.update_version.clone())
-                .when(
-                    user.is_none()
-                        && is_signed_out_or_auth_error
-                        && TitleBarSettings::get_global(cx).show_sign_in,
-                    |this| this.child(self.render_sign_in_button(cx)),
-                )
-                .when(is_signing_in, |this| {
-                    this.child(
-                        Label::new("Signing in…")
-                            .size(LabelSize::Small)
-                            .color(Color::Muted)
-                            .with_animation(
-                                "signing-in",
-                                Animation::new(Duration::from_secs(2))
-                                    .repeat()
-                                    .with_easing(pulsating_between(0.4, 0.8)),
-                                |label, delta| label.alpha(delta),
-                            ),
-                    )
-                })
-                .when(TitleBarSettings::get_global(cx).show_user_menu, |this| {
-                    this.child(self.render_user_menu_button(cx))
-                })
-                .into_any_element(),
-        );
+        children.push(self.render_account_controls(window, cx));
 
         if show_menus {
             self.platform_titlebar.update(cx, |this, _| {
@@ -473,6 +429,208 @@ impl Render for TitleBar {
 }
 
 impl TitleBar {
+    fn render_vs_code_title_bar(
+        &mut self,
+        project_name: Option<SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let button_layout = TitleBarSettings::get_global(cx).button_layout;
+
+        // The outer groups share the free space equally so the search box stays
+        // centered in the window regardless of how wide the menus are.
+        let left = h_flex()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .gap_0p5()
+            .children(self.application_menu.clone())
+            .children(self.render_restricted_mode(cx))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+
+        let center = h_flex()
+            .flex_shrink_0()
+            .justify_center()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(self.render_command_center(project_name, cx));
+
+        let right = h_flex()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .justify_end()
+            .gap_1()
+            .child(self.render_panel_toggles(cx))
+            .child(self.render_account_controls(window, cx));
+
+        let children = [
+            left.into_any_element(),
+            center.into_any_element(),
+            right.into_any_element(),
+        ];
+        self.platform_titlebar.update(cx, |this, _| {
+            this.set_button_layout(button_layout);
+            this.set_children(children);
+        });
+        self.platform_titlebar.clone().into_any_element()
+    }
+
+    fn render_command_center(
+        &self,
+        project_name: Option<SharedString>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let label = project_name.unwrap_or_else(|| "Search".into());
+        let quick_open = cx.build_action("file_finder::Toggle", None).log_err();
+        let tooltip_action = quick_open.as_ref().map(|action| action.boxed_clone());
+
+        ButtonLike::new("command-center")
+            .style(ButtonStyle::Filled)
+            .size(ButtonSize::Compact)
+            .width(rems(28.))
+            .child(
+                h_flex()
+                    .w_full()
+                    .min_w_0()
+                    .gap_1p5()
+                    .justify_center()
+                    .child(
+                        Icon::new(IconName::MagnifyingGlass)
+                            .size(IconSize::Small)
+                            .color(Color::Muted),
+                    )
+                    .child(
+                        Label::new(label)
+                            .size(LabelSize::Small)
+                            .color(Color::Muted)
+                            .truncate(),
+                    ),
+            )
+            .when_some(tooltip_action, |button, action| {
+                button.tooltip(move |_window, cx| {
+                    Tooltip::for_action("Go to File", action.as_ref(), cx)
+                })
+            })
+            .on_click(move |_, window, cx| {
+                if let Some(action) = &quick_open {
+                    window.dispatch_action(action.boxed_clone(), cx);
+                }
+            })
+    }
+
+    fn render_panel_toggles(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let (left_open, bottom_open, right_open) = self
+            .workspace
+            .upgrade()
+            .map(|workspace| {
+                let workspace = workspace.read(cx);
+                (
+                    workspace.left_dock().read(cx).is_open(),
+                    workspace.bottom_dock().read(cx).is_open(),
+                    workspace.right_dock().read(cx).is_open(),
+                )
+            })
+            .unwrap_or_default();
+
+        let toggle = |id: &'static str,
+                      open: bool,
+                      open_icon: IconName,
+                      closed_icon: IconName,
+                      label: &'static str,
+                      action: Box<dyn Action>| {
+            let tooltip_action = action.boxed_clone();
+            IconButton::new(id, if open { open_icon } else { closed_icon })
+                .icon_size(IconSize::Small)
+                .toggle_state(open)
+                .tooltip(move |_window, cx| Tooltip::for_action(label, tooltip_action.as_ref(), cx))
+                .on_click(move |_, window, cx| {
+                    window.dispatch_action(action.boxed_clone(), cx);
+                })
+        };
+
+        h_flex()
+            .gap_0p5()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(toggle(
+                "toggle-left-dock",
+                left_open,
+                IconName::ThreadsSidebarLeftOpen,
+                IconName::ThreadsSidebarLeftClosed,
+                "Toggle Left Panel",
+                Box::new(workspace::ToggleLeftDock),
+            ))
+            .child(toggle(
+                "toggle-bottom-dock",
+                bottom_open,
+                IconName::PanelBottomOpen,
+                IconName::PanelBottomClosed,
+                "Toggle Bottom Panel",
+                Box::new(workspace::ToggleBottomDock),
+            ))
+            .child(toggle(
+                "toggle-right-dock",
+                right_open,
+                IconName::ThreadsSidebarRightOpen,
+                IconName::ThreadsSidebarRightClosed,
+                "Toggle Right Panel",
+                Box::new(workspace::ToggleRightDock),
+            ))
+    }
+
+    fn render_account_controls(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let status = self.client.status();
+        let status = &*status.borrow();
+        let user = self.user_store.read(cx).current_user();
+        let is_signing_in = user.is_none()
+            && matches!(
+                status,
+                client::Status::Authenticating
+                    | client::Status::Authenticated
+                    | client::Status::Connecting
+            );
+        let is_signed_out_or_auth_error = user.is_none()
+            && matches!(
+                status,
+                client::Status::SignedOut | client::Status::AuthenticationError
+            );
+
+        h_flex()
+            .pr_1()
+            .gap_1()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(self.render_call_controls(window, cx))
+            .children(self.render_connection_status(status, cx))
+            .child(self.update_version.clone())
+            .when(
+                user.is_none()
+                    && is_signed_out_or_auth_error
+                    && TitleBarSettings::get_global(cx).show_sign_in,
+                |this| this.child(self.render_sign_in_button(cx)),
+            )
+            .when(is_signing_in, |this| {
+                this.child(
+                    Label::new("Signing in…")
+                        .size(LabelSize::Small)
+                        .color(Color::Muted)
+                        .with_animation(
+                            "signing-in",
+                            Animation::new(Duration::from_secs(2))
+                                .repeat()
+                                .with_easing(pulsating_between(0.4, 0.8)),
+                            |label, delta| label.alpha(delta),
+                        ),
+                )
+            })
+            .when(TitleBarSettings::get_global(cx).show_user_menu, |this| {
+                this.child(self.render_user_menu_button(cx))
+            })
+            .into_any_element()
+    }
+
     pub fn new(
         id: impl Into<ElementId>,
         workspace: &Workspace,

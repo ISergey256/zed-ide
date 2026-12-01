@@ -1,9 +1,10 @@
 use gpui::{App, Window, WindowButtonLayout};
-use settings::{RegisterSetting, Settings, SettingsContent, TitleBarVisibility};
+use settings::{RegisterSetting, Settings, SettingsContent, TitleBarStyle, TitleBarVisibility};
 
 #[derive(Copy, Clone, Debug, RegisterSetting)]
 pub struct TitleBarSettings {
     pub show: TitleBarVisibility,
+    pub style: TitleBarStyle,
     pub show_branch_status_icon: bool,
     pub show_onboarding_banner: bool,
     pub show_user_picture: bool,
@@ -34,6 +35,7 @@ impl Settings for TitleBarSettings {
         let content = s.title_bar.clone().unwrap();
         TitleBarSettings {
             show: content.show.unwrap(),
+            style: content.style.unwrap(),
             show_branch_status_icon: content.show_branch_status_icon.unwrap(),
             show_onboarding_banner: content.show_onboarding_banner.unwrap(),
             show_user_picture: content.show_user_picture.unwrap(),
