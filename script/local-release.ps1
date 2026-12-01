@@ -36,6 +36,11 @@ $version = [regex]::Match((Get-Content $cargoToml -Raw), $versionPattern).Value 
 
 if (-not $SkipBuild) {
     $env:RELEASE_VERSION = $version
+    # Launch-VsDevShell.ps1 (called by bundle-windows.ps1) needs vswhere.exe on PATH.
+    $vsInstaller = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer"
+    if ((Test-Path $vsInstaller) -and ($env:Path -notlike "*$vsInstaller*")) {
+        $env:Path = "$vsInstaller;$env:Path"
+    }
     # Baked into the build as the default `auto_update_url`.
     $env:ZED_AUTO_UPDATE_URL = $UpdateUrl
     if (-not $env:GPUI_FXC_PATH) {
